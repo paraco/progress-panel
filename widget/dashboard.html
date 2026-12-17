@@ -215,7 +215,10 @@
     if (b.startedAt && steps.length > 0) {
       const done = steps.every(x => x.status === 'done' || x.status === 'skipped')
       const ends = steps.map(x => Date.parse(x.endedAt ?? '')).filter(n => !Number.isNaN(n))
-      const end = done && ends.length ? Math.max(...ends) : now
+      // Open but untouched for 12 h: abandoned, so the clock stops at the last update.
+      const upd = Date.parse(b.updatedAt ?? '')
+      const stale = !done && !Number.isNaN(upd) && now - upd > 12 * 3600 * 1000 // = STALE_MS in hooks/infographic.ts
+      const end = done && ends.length ? Math.max(...ends) : stale ? upd : now
       return { ms: Math.max(0, end - Date.parse(b.startedAt)), done }
     }
     if (s.planStartedAt) {

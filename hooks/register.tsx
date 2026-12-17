@@ -332,7 +332,7 @@ const markPlanTimes = (wasOpen: boolean): void => {
 }
 
 // Puts back what applyInput does not rebuild from a saved board: the times
-// and token use, so a restart neither restarts the clock nor loses tokens.
+// (start and last update) and token use, so a restart neither restarts the clock nor loses tokens.
 export const carryOver = (rebuilt: Board, saved: Partial<Board>): Board => {
   const byId = new Map((saved.steps ?? []).map(s => [s.id, s]))
   const steps = rebuilt.steps.map(s => {
@@ -347,10 +347,14 @@ export const carryOver = (rebuilt: Board, saved: Partial<Board>): Board => {
     }
   })
   const startedAt = asText(saved.startedAt)
+  // The last real update, not the restart: an abandoned board's clock stays stopped.
+  const updatedAt = asText(saved.updatedAt)
+  const keepUpdated = updatedAt !== undefined && !Number.isNaN(Date.parse(updatedAt))
 
   return {
     ...rebuilt,
     steps,
+    ...(keepUpdated ? { updatedAt } : {}),
     ...(startedAt !== undefined ? { startedAt } : {}),
     ...(saved.unassigned !== undefined ? { unassigned: saved.unassigned } : {}),
   }
@@ -642,7 +646,7 @@ export const register: Register = on => {
   // wrap_up checks off the task list.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const ran = await next(e)
-    if (plan.length > 0) {
+    if (ran.deny === undefined && ran.isError !== true && plan.length > 0) {
       plan = plan.map(i => ({ ...i, status: 'completed' }))
       markPlanTimes(true)
       await share($)
