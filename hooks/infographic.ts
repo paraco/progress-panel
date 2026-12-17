@@ -93,6 +93,10 @@ export const duration = (ms: number): string => {
   return `${h}시간 ${String(min % 60).padStart(2, '0')}분`
 }
 
+// A board untouched this long and still open is taken as abandoned: its clock
+// stops at the last progress_update instead of running on forever.
+export const STALE_MS = 12 * 3600_000
+
 // The board's running time: from its start to now, frozen at the last close
 // once every step is done. Undefined for a board saved before startedAt.
 export const elapsedMs = (b: Board, now: number): number | undefined => {
@@ -100,7 +104,9 @@ export const elapsedMs = (b: Board, now: number): number | undefined => {
   const start = Date.parse(b.startedAt)
   const finished = b.steps.length > 0 && b.steps.every(isClosed)
   const ends = b.steps.map(s => (s.endedAt === undefined ? NaN : Date.parse(s.endedAt))).filter(n => !Number.isNaN(n))
-  const end = finished && ends.length > 0 ? Math.max(...ends) : now
+  const updated = Date.parse(b.updatedAt)
+  const stale = !finished && !Number.isNaN(updated) && now - updated > STALE_MS
+  const end = finished && ends.length > 0 ? Math.max(...ends) : stale ? updated : now
 
   return Math.max(0, end - start)
 }

@@ -13,8 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var isReady = false
     private let dir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/progress-panel/sessions")
-    // Sessions silent for longer than this drop off the board.
-    private let window: TimeInterval = 12 * 3600
+    // Sessions silent for longer than this (24 h, same as KEEP_MS in dashboard.html) drop off the board.
+    private let window: TimeInterval = 24 * 3600
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let frame = NSRect(x: 0, y: 0, width: 400, height: 640)

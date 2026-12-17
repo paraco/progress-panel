@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { addUsage, applyInput, applyPlan, carryOver } from '../hooks/register'
-import { elapsedMs, infographic, usageText } from '../hooks/infographic'
+import { STALE_MS, elapsedMs, infographic, usageText } from '../hooks/infographic'
 import type { Board } from '../types'
 
 const PANE = {
@@ -130,6 +130,47 @@ test('steps get start and end times, and the board its start', () => {
   expect(old.startedAt).toBeUndefined()
 })
 
+test('an abandoned open board stops its clock at the last update', () => {
+  const t0 = Date.parse('2026-11-12T00:00:00.000Z')
+  const open: Board = {
+    title: '',
+    steps: [{ id: 'a', label: 'A', status: 'running', startedAt: '2026-11-12T00:00:00.000Z' }],
+    notes: [],
+    startedAt: '2026-11-12T00:00:00.000Z',
+    updatedAt: '2026-11-12T01:00:00.000Z',
+  }
+  expect(STALE_MS).toBe(12 * 3600_000)
+  // 13 h since the last update: frozen at updatedAt.
+  expect(elapsedMs(open, t0 + 14 * 3600_000)).toBe(3600_000)
+  // 1 h since the last update: still counting to now.
+  expect(elapsedMs(open, t0 + 2 * 3600_000)).toBe(2 * 3600_000)
+  // No usable updatedAt: counts to now as before.
+  expect(elapsedMs({ ...open, updatedAt: '' }, t0 + 14 * 3600_000)).toBe(14 * 3600_000)
+})
+
+test('a denied wrap_up leaves the task list open', async ($, on) => {
+  const written: string[] = []
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: '/home/u\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+  on('fs.write', (_, e) => {
+    written.push(String((e as unknown as { text: string }).text))
+
+    return { value: undefined }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.root', () => ({ value: '/work/proj' }))
+  on('tool.call', { tool: 'mcp__ccd_turn__update_plan' }, () => ({ result: 'ok' }))
+  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, () => ({ deny: 'no' }))
+
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'a', status: 'in_progress' }] } as never)
+  const statuses = () => (JSON.parse(written.at(-1) ?? '{}') as { plan?: { status: string }[] }).plan?.map(i => i.status)
+  expect(statuses()).toEqual(['in_progress'])
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up' } as never)
+  expect(statuses()).toEqual(['in_progress'])
+})
+
 test('responses are charged by model to the running step, else unassigned', () => {
   const u = (model: string, output: number) => ({
     model, input_tokens: 10, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0,
@@ -150,6 +191,13 @@ test('responses are charged by model to the running step, else unassigned', () =
   expect(back.startedAt).toBe('2026-11-12T08:00:00.000Z')
   expect(back.steps[0]?.usage?.['claude-sonnet-5-5']?.output).toBe(3000)
   expect(back.unassigned?.['claude-opus-5-5']?.calls).toBe(1)
+  // The saved last update survives, so an abandoned board stays stopped after a restart.
+  const saved = { ...b, startedAt: '2026-11-12T08:00:00.000Z', updatedAt: '2026-11-12T09:00:00.000Z' }
+  const later = carryOver(applyInput({ title: '', steps: [], notes: [], updatedAt: '' }, { steps: b.steps }, '2026-12-17T00:00:00.000Z'), saved)
+  expect(later.updatedAt).toBe('2026-11-12T09:00:00.000Z')
+  expect(elapsedMs(later, Date.parse('2026-12-17T00:00:00.000Z'))).toBe(3600_000)
+  // An unreadable saved value keeps the rebuilt one.
+  expect(carryOver(rebuilt, { ...saved, updatedAt: 'x' }).updatedAt).toBe('2026-11-12T09:00:00.000Z')
 })
 
 test('the header shows elapsed time and tokens, not freed space', () => {
