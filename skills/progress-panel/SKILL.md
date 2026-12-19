@@ -1,47 +1,47 @@
 ---
 name: progress-panel
-description: 여러 단계로 된 작업(정리·설치·마이그레이션·빌드 묶음 등)을 진행할 때 mcp__progress-panel__progress_update 도구로 앱 옆 "진행 경과" 패널을 갱신한다. 사용자가 진행 상황을 패널로 보고 싶다고 하거나, 3단계 이상이고 확보 용량·남은 일처럼 숫자로 보여 줄 것이 있는 작업에 쓴다.
+description: Updates the "progress" panel beside the app with the mcp__progress-panel__progress_update tool while carrying out multi-step work (cleanups, installs, migrations, batches of builds and the like). Use it when the user wants to follow progress in the panel, or for work of three or more steps with something to show as numbers, such as space freed or work remaining.
 ---
 
-# 진행 경과 패널
+# Progress panel
 
-`mcp__progress-panel__progress_update` 는 앱 옆 패널에 작업 단계를 보여 준다.
-작업 목록(update_plan)이 "무엇을 하고 있나"라면, 이 패널은 "얼마나 됐고 무엇이 남았나"를 숫자와 함께 남긴다.
+`mcp__progress-panel__progress_update` shows the steps of a task in a panel beside the app.
+Where the task list (update_plan) says "what is being done now", this panel records "how far along it is and what is left", with numbers.
 
-## 언제 부르나
+## When to call it
 
-1. **시작할 때 한 번:** `reset: true`, `title`, 그리고 알고 있는 모든 단계를 `pending` 으로 올린다.
-2. **단계를 시작할 때:** 그 단계만 `running`.
-3. **단계가 끝날 때:** `done` + `detail`(한 줄 결과) + 해당되면 `freedGB`.
-4. **막혔을 때:** `blocked` + `detail` 에 사람이 해야 할 일(예: "⌘Q 로 VS Code 종료 필요").
-5. **사람이 할 일로 넘긴 단계:** `skipped` 가 아니라 `blocked` 로 두고 detail 에 명령을 적는다. 사람이 끝냈다고 하면 `done`.
+1. **Once at the start:** `reset: true`, a `title`, and every step you know of as `pending`.
+2. **When a step starts:** set only that step to `running`.
+3. **When a step ends:** `done` + `detail` (a one-line result) + `freedGB` where it applies.
+4. **When blocked:** `blocked` + in `detail`, what a person has to do (for example "Quit VS Code with ⌘Q").
+5. **A step handed to a person:** leave it `blocked`, not `skipped`, and put the command in detail. When the person says it is done, set it to `done`.
 
-## 자동으로 채워지는 것 (보내지 않는다)
+## Filled in automatically (do not send)
 
-- **경과 시간:** 패널 시작(`reset: true` 또는 첫 단계) 기준으로 1분마다 갱신된다. 모든 단계가 끝나면 마지막 완료 시각에서 멈춘다. 단계마다 시작·종료 시각도 자동으로 붙는다(`running` 으로 바꾼 때·`done`/`skipped` 로 바꾼 때).
-- **단계별 모델·토큰:** 응답마다 그때 `running` 인 첫 단계에 모델별로 쌓인다(서브에이전트 포함). 그래서 **일하는 단계를 `running` 으로 정확히 바꿔 둘수록** 집계가 맞는다. 진행 중 단계가 없을 때 쓴 토큰은 '단계 밖'으로 따로 모인다.
-- `freedGB`·`disk` 는 디스크 용량 작업에만 쓴다. 다른 작업에서는 보내지 않는다(패널에 용량 칸이 나타나지 않는다).
+- **Elapsed time:** counted from the start of the panel (`reset: true` or the first step) and updated every minute. When every step is finished it stops at the last completion time. Each step also gets start and end times automatically (when set to `running`, and when set to `done`/`skipped`).
+- **Model and tokens per step:** each response is added, per model, to the first step that is `running` at that moment (subagents included). So **the more accurately you set the working step to `running`**, the more accurate the totals. Tokens used while no step is running are collected separately as "outside steps".
+- `freedGB` and `disk` are for disk-space work only. Do not send them for other work (the panel then shows no space fields).
 
-## 규칙
+## Rules
 
-- 단계 `id` 는 짧은 영문 키로 고정하고, 같은 단계는 늘 같은 id 로 갱신한다(바꾼 필드만 보내면 된다).
-- `label` 과 `detail` 은 사용자 언어로, 한 줄로 쓴다.
-- `freedGB` 는 실제로 측정한 값만 넣는다(du·df 결과). 추정치는 detail 에 "약"을 붙여 쓴다.
-- 확인하지 않은 일을 `done` 으로 두지 않는다.
-- 디스크 공간이 걸린 작업이면 `disk: { beforeGB, nowGB, totalGB }` 를 보낸다(df 로 잰 값). 처음에 셋 다, 이후에는 `nowGB` 만 갱신하면 된다.
-- 메모(`note`)는 판단이 필요한 사실(예: "Time Machine 스냅샷이 공간을 붙잡고 있음")에만 쓴다.
-- 패널 갱신은 다른 도구 호출과 같은 메시지에 함께 보낸다. 패널만 갱신하려고 턴을 쓰지 않는다.
+- Keep each step `id` a short fixed English key, and always update the same step with the same id (send only the fields that changed).
+- Write `label` and `detail` in the user's language, on one line.
+- Put only measured values in `freedGB` (from du or df). Write estimates in detail, marked "about".
+- Never mark unverified work as `done`.
+- For work that involves disk space, send `disk: { beforeGB, nowGB, totalGB }` (values measured with df). Send all three at first; after that, updating `nowGB` is enough.
+- Use a note (`note`) only for facts that call for a judgement (for example "Time Machine snapshots are holding the space").
+- Send panel updates in the same message as another tool call. Do not spend a turn only on updating the panel.
 
-## 예
+## Examples
 
 ```json
-{ "reset": true, "title": "디스크 정리",
+{ "reset": true, "title": "Disk cleanup",
   "steps": [
-    { "id": "uv", "label": "uv 캐시", "status": "pending" },
-    { "id": "vscode", "label": "VS Code 캐시", "status": "pending" }
+    { "id": "uv", "label": "uv cache", "status": "pending" },
+    { "id": "vscode", "label": "VS Code cache", "status": "pending" }
   ] }
 ```
 
 ```json
-{ "steps": [ { "id": "uv", "status": "done", "detail": "쓰지 않는 항목만 정리", "freedGB": 23.1 } ] }
+{ "steps": [ { "id": "uv", "status": "done", "detail": "Removed unused entries only", "freedGB": 23.1 } ] }
 ```
